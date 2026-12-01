@@ -61,7 +61,8 @@ export default function CambiosHoy({ onVolver }: { onVolver: () => void }) {
               </p>
             </div>
             <p className="text-xs text-white/45 mt-0.5">
-              {hora(c.cuando)} · {c.campo === "offer_price" ? "Oferta" : "Precio"} · {c.quien}
+              {hora(c.cuando)} · {c.campo === "offer_price" ? "Oferta" : "Precio"}
+              {c.sede ? ` en ${c.sede}` : ""} · {c.quien}
             </p>
           </li>
         ))}

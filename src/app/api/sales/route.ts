@@ -6,6 +6,7 @@ import { resolveBranchId } from "@/server/branches.service";
 import { createSale, resolveSellerId, type SalePaymentInput } from "@/server/sales.service";
 import { normalizePaymentMethod } from "@/lib/pos/payments";
 import { ofertaVigente, precioUnitario, totalEsperado, type PrecioFicha } from "@/lib/pos/precios";
+import { conPrecioDeSede, preciosDeSede } from "@/server/precios-sede.service";
 import { conColumnasDeProducto } from "@/server/productos.service";
 import { anotarMovimiento } from "@/server/cierre.service";
 import { notaFiadoDeVenta } from "@/server/anulacion.service";
@@ -191,8 +192,13 @@ export async function POST(req: Request) {
       "barcode, sale_price, offer_price, offer_ends_at"
     );
     if (errFichas) throw errFichas;
+    // Cada sede cobra su precio: el propio de la sede si tiene, si no el de la principal.
+    const preciosSede = await preciosDeSede(ventaBranchId, codigos);
     const fichas = new Map(
-      ((fichasRows ?? []) as unknown as (PrecioFicha & { barcode: string })[]).map((f) => [String(f.barcode), f])
+      ((fichasRows ?? []) as unknown as (PrecioFicha & { barcode: string })[]).map((f) => [
+        String(f.barcode),
+        conPrecioDeSede(f, preciosSede),
+      ])
     );
     const esperado = totalEsperado(
       body.items.map((it) => ({

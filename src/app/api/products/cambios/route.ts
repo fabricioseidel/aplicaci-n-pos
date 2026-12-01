@@ -59,6 +59,7 @@ export async function GET() {
           campo: c.campo,
           antes: c.antes === null || c.antes === undefined ? null : Number(c.antes),
           despues: c.despues === null || c.despues === undefined ? null : Number(c.despues),
+          sede: typeof c.sede === "string" ? c.sede : null,
         });
       }
     }

@@ -131,8 +131,9 @@ export async function saveProduct(
 }
 
 /** Un producto por código exacto, incluidos los desactivados. */
-export async function fetchProductByBarcode(barcode: string): Promise<ProductUI | null> {
-  const res = await fetch(`/api/inventario/buscar?barcode=${encodeURIComponent(barcode)}`, {
+export async function fetchProductByBarcode(barcode: string, branchId?: string | null): Promise<ProductUI | null> {
+  const sede = branchId ? `&branchId=${encodeURIComponent(branchId)}` : "";
+  const res = await fetch(`/api/inventario/buscar?barcode=${encodeURIComponent(barcode)}${sede}`, {
     cache: "no-store",
   });
   if (!res.ok) return null;
@@ -145,8 +146,8 @@ export async function fetchProductByBarcode(barcode: string): Promise<ProductUI 
  * producto (reactivándolo si estaba desactivado — si alguien lo tiene en la
  * mano en el local, existe) en vez de sobrescribirlo con una ficha vacía.
  */
-export async function usarProductoExistente(barcode: string): Promise<ProductUI | null> {
-  const p = await fetchProductByBarcode(barcode);
+export async function usarProductoExistente(barcode: string, branchId?: string | null): Promise<ProductUI | null> {
+  const p = await fetchProductByBarcode(barcode, branchId);
   if (!p) return null;
   if (p.isActive === false) {
     await saveProduct({ barcode, is_active: true });
@@ -168,6 +169,10 @@ export interface Ficha {
   /** Stock en la sucursal activa (lo que ajusta "Ajustar stock"). */
   stockSucursal: number;
   branchId: string | null;
+  /** Sede donde se abrió la ficha: su precio normal es el que se edita. */
+  sede?: { id: string; nombre: string; esPrincipal: boolean } | null;
+  /** Precio normal en cada sede activa (`propio` = no usa el de la principal). */
+  precios?: Array<{ id: string; nombre: string; esPrincipal: boolean; precio: number | null; propio: boolean }>;
 }
 
 /** Otra persona cambió el mismo campo mientras se editaba. */
@@ -210,12 +215,19 @@ export async function fetchFicha(barcode: string, branchId?: string | null): Pro
 export async function patchProduct(
   barcode: string,
   changes: Record<string, unknown>,
-  expected: Record<string, unknown>
+  expected: Record<string, unknown>,
+  sede?: { branchId?: string | null; todasLasSedes?: boolean }
 ): Promise<{ fila: FilaProducto; producto: ProductUI; aviso?: string }> {
   const res = await fetch(`/api/products/${encodeURIComponent(barcode)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ changes, expected, atiende: quienAtiende() }),
+    body: JSON.stringify({
+      changes,
+      expected,
+      atiende: quienAtiende(),
+      branchId: sede?.branchId ?? null,
+      todasLasSedes: Boolean(sede?.todasLasSedes),
+    }),
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 409 && data?.conflicto) {
@@ -223,6 +235,43 @@ export async function patchProduct(
   }
   if (!res.ok) throw new Error(data?.error || "No se pudo guardar");
   return data;
+}
+
+/**
+ * Cambia el precio normal en la sede donde se vende. En la principal cambia
+ * el de la ficha (y la web) sin tocar las otras sedes; en otra sede queda
+ * como precio propio de esa sede. `todasLasSedes`: el mismo en todas.
+ */
+export async function cambiarPrecio(input: {
+  barcode: string;
+  precio: number;
+  branchId?: string | null;
+  todasLasSedes?: boolean;
+}): Promise<{ producto: ProductUI; sede: string | null; todas: boolean }> {
+  const res = await fetch(`/api/products/${encodeURIComponent(input.barcode)}/precio`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      precio: input.precio,
+      branchId: input.branchId ?? null,
+      todasLasSedes: Boolean(input.todasLasSedes),
+      atiende: quienAtiende(),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || "No se pudo guardar el precio");
+  return data;
+}
+
+/** La sede deja su precio propio y vuelve a cobrar el de la principal. */
+export async function usarPrecioPrincipal(barcode: string, branchId: string): Promise<ProductUI> {
+  const qs = new URLSearchParams({ branchId });
+  const quien = quienAtiende();
+  if (quien) qs.set("atiende", quien);
+  const res = await fetch(`/api/products/${encodeURIComponent(barcode)}/precio?${qs}`, { method: "DELETE" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || "No se pudo cambiar el precio");
+  return data.producto as ProductUI;
 }
 
 /** "Ajustar stock": cantidad real ahora, con motivo. Idempotente por `opId`. */

@@ -252,11 +252,11 @@ export default function SaleMode({ shiftId }: SaleModeProps) {
       pickProduct(found);
       return;
     }
-    const existente = await fetchProductByBarcode(code).catch(() => null);
+    const existente = await fetchProductByBarcode(code, currentBranch?.id).catch(() => null);
     if (existente) {
       if (existente.isActive === false) {
         if (!window.confirm(`«${existente.name}» está desactivado. ¿Reactivarlo y venderlo?`)) return;
-        const activo = await usarProductoExistente(code).catch(() => null);
+        const activo = await usarProductoExistente(code, currentBranch?.id).catch(() => null);
         if (!activo) {
           showToast("No se pudo reactivar el producto", "error");
           return;
@@ -272,7 +272,7 @@ export default function SaleMode({ shiftId }: SaleModeProps) {
     feedback.error();
     showToast(`No encontrado: ${code}`, "error", 4000);
     setQuickCreateBarcode(code);
-  }, [allProducts, pickProduct, upsertLocal, showToast, feedback]);
+  }, [allProducts, pickProduct, upsertLocal, showToast, feedback, currentBranch?.id]);
 
   // El láser funciona en Venta sin tocar nada, también desde el carrito. Se
   // apaga mientras hay un cuadro abierto (peso, precio, alta, cámara): una
@@ -1181,14 +1181,15 @@ export default function SaleMode({ shiftId }: SaleModeProps) {
           modo="corregir"
           product={corrigiendo}
           onCancel={() => setCorrigiendo(null)}
-          onSaved={(p) => {
+          onSaved={(p, info) => {
             setCorrigiendo(null);
             // Al catálogo va el producto, no la línea del carrito.
             const enCatalogo = allProducts.find((x) => x.id === p.id);
-            const producto = enCatalogo ? { ...enCatalogo, price: p.price } : p;
+            const producto = enCatalogo ? { ...enCatalogo, price: p.price, precioDeSede: p.precioDeSede } : p;
             upsertLocal(producto);
             updateLineProduct(producto);
-            showToast(`✓ ${p.name}: precio corregido a ${clp(p.price)}`, "success");
+            const donde = info.todas ? "" : info.sede ? ` en ${info.sede}` : "";
+            showToast(`✓ ${p.name}: precio corregido a ${clp(p.price)}${donde}`, "success");
           }}
         />
       )}

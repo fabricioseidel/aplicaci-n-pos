@@ -53,6 +53,8 @@ export type ProductUI = {
    * sólo para mirar. Sólo viene para ADMIN.
    */
   costoProveedor?: boolean;
+  /** `price` es el precio propio de la sede pedida, no el de la principal. */
+  precioDeSede?: boolean;
 };
 
 // ── Multi-sucursal ──────────────────────────────────────────────

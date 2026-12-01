@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabase-server";
 import { requireApiAdminOrSeller } from "@/lib/api-auth";
 import { mapSupaToUI } from "@/services/products";
 import { conColumnasDeProducto } from "@/server/productos.service";
+import { conPrecioDeSede, preciosDeSede } from "@/server/precios-sede.service";
 import type { SupaProduct } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
  * GET /api/inventario/buscar?q=texto&inactivos=1 → sólo los inactivos. Es lo
  *   que usa Conteo: los activos ya los tiene en el catálogo local, y si venían
  *   mezclados llenaban el límite de 25 y los inactivos no llegaban nunca.
+ *
+ * Con `&branchId=` el precio es el de esa sede (el propio, si tiene).
  *
  * Las dos búsquedas **incluyen inactivos a propósito**, y ahí está el punto:
  * el catálogo que carga el POS (`/api/products`) sólo trae activos, así que un
@@ -27,6 +30,7 @@ export async function GET(request: NextRequest) {
   try {
     const params = new URL(request.url).searchParams;
     const barcode = (params.get("barcode") ?? "").trim();
+    const branchId = (params.get("branchId") ?? "").trim();
 
     if (barcode) {
       const { data, error } = await conColumnasDeProducto((cols) =>
@@ -35,8 +39,9 @@ export async function GET(request: NextRequest) {
 
       if (error) throw error;
 
+      const precios = data && branchId ? await preciosDeSede(branchId, [barcode]).catch(() => null) : null;
       return NextResponse.json({
-        producto: data ? mapSupaToUI(data as unknown as SupaProduct) : null,
+        producto: data ? mapSupaToUI(conPrecioDeSede(data as unknown as SupaProduct, precios)) : null,
       });
     }
 
@@ -61,7 +66,11 @@ export async function GET(request: NextRequest) {
     if (error) throw error;
 
     // Misma forma que `/api/products` para que el cliente no tenga dos mapeos.
-    const productos = ((data ?? []) as unknown as SupaProduct[]).map(mapSupaToUI);
+    const filas = (data ?? []) as unknown as SupaProduct[];
+    const precios = branchId
+      ? await preciosDeSede(branchId, filas.map((f) => String(f.barcode))).catch(() => null)
+      : null;
+    const productos = filas.map((f) => mapSupaToUI(conPrecioDeSede(f, precios)));
 
     return NextResponse.json({ productos });
   } catch (error) {

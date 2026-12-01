@@ -1,4 +1,5 @@
 import { supabaseServer } from "@/lib/supabase-server";
+import { preciosDeSede } from "@/server/precios-sede.service";
 import { codigosConCostoDeProveedor } from "@/server/productos.service";
 import { reglaDeMargen } from "@/lib/inventario/precios";
 import type { InfoRecepcion } from "@/lib/inventario/recepcion";
@@ -81,18 +82,21 @@ export async function createReception({
  */
 export async function infoRecepcion(
   barcodes: string[],
-  verCosto: boolean
+  verCosto: boolean,
+  /** Sede de la recepción: el precio es el de esa sede (el propio, si tiene). */
+  branchId?: string | null
 ): Promise<InfoRecepcion[]> {
   const codigos = [...new Set(barcodes.filter(Boolean))].slice(0, 200);
   if (codigos.length === 0) return [];
 
-  const [productos, reglas, conProveedor] = await Promise.all([
+  const [productos, reglas, conProveedor, preciosSede] = await Promise.all([
     supabaseServer
       .from("products")
       .select("barcode, sale_price, purchase_price, category, margin_override")
       .in("barcode", codigos),
     supabaseServer.from("category_margins").select("category, margin, rounding"),
     codigosConCostoDeProveedor(codigos),
+    branchId ? preciosDeSede(branchId, codigos).catch(() => null) : Promise.resolve(null),
   ]);
   if (productos.error) throw productos.error;
   // Sin la tabla de márgenes se sugiere con el 35 % por defecto.
@@ -106,7 +110,7 @@ export async function infoRecepcion(
     const costo = num(p.purchase_price);
     return {
       barcode,
-      precio: num(p.sale_price),
+      precio: num(preciosSede?.get(barcode) ?? p.sale_price),
       // Sin redondear y tal cual (0 incluido): es el `expected` del PATCH.
       costoNeto: verCosto ? costo : null,
       costoDelProveedor: conProveedor.has(barcode),

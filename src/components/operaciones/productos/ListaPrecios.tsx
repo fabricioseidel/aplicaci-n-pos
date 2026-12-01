@@ -140,7 +140,7 @@ export default function ListaPrecios({
         ]);
       } else {
         const fila = actual.ficha.fila;
-        const r = await patchProduct(fila.barcode, { sale_price: precio }, exp ?? { sale_price: fila.sale_price ?? null });
+        const r = await patchProduct(fila.barcode, { sale_price: precio }, exp ?? { sale_price: fila.sale_price ?? null }, { branchId });
         onGuardado(r.producto);
         actualizarLineas((prev) => [
           { barcode: fila.barcode, nombre: r.producto.name, antes: precioAntes, despues: precio, estado: "ok", hora },
@@ -249,7 +249,7 @@ export default function ListaPrecios({
   const deshacerUltimo = async () => {
     if (!ultimoOk || ultimoOk.antes === null) return;
     try {
-      const r = await patchProduct(ultimoOk.barcode, { sale_price: ultimoOk.antes }, { sale_price: ultimoOk.despues });
+      const r = await patchProduct(ultimoOk.barcode, { sale_price: ultimoOk.antes }, { sale_price: ultimoOk.despues }, { branchId });
       onGuardado(r.producto);
       actualizarLineas((prev) => prev.map((l) => (l === ultimoOk ? { ...l, estado: "deshecho" } : l)));
       showToast(`↩ ${ultimoOk.nombre} volvió a ${clp(ultimoOk.antes)}`, "success");
@@ -262,7 +262,7 @@ export default function ListaPrecios({
     try {
       const f = await fetchFicha(l.barcode, branchId);
       if (!f) throw new Error("Ya no existe");
-      const r = await patchProduct(l.barcode, { sale_price: l.despues }, { sale_price: f.fila.sale_price ?? null });
+      const r = await patchProduct(l.barcode, { sale_price: l.despues }, { sale_price: f.fila.sale_price ?? null }, { branchId });
       onGuardado(r.producto);
       actualizarLineas((prev) =>
         prev.map((x) => (x === l ? { ...x, antes: Number(f.fila.sale_price) || null, estado: "ok", error: undefined } : x))

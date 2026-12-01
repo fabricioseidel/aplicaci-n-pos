@@ -9,7 +9,8 @@ import MoneyInput from "@/components/ui/MoneyInput";
 import UnifiedScanner from "@/components/scanner/UnifiedScanner";
 import { useToast } from "@/contexts/ToastContext";
 import {
-  cambiarCodigo, fetchFicha, patchProduct, saveProduct, subirFoto, ProductConflictError, ProductExistsError,
+  cambiarCodigo, fetchFicha, patchProduct, saveProduct, subirFoto, usarPrecioPrincipal,
+  ProductConflictError, ProductExistsError,
   type Ficha, type FilaProducto,
 } from "@/services/products";
 import {
@@ -135,6 +136,9 @@ export default function FichaProducto({
   const [codigoNuevo, setCodigoNuevo] = useState<string | null>(null);
   const [cambiandoCodigo, setCambiandoCodigo] = useState(false);
   const [subiendoFoto, setSubiendoFoto] = useState(false);
+  /** El precio nuevo rige en todas las sedes (si no, sólo en la sede de la ficha). */
+  const [todasLasSedes, setTodasLasSedes] = useState(false);
+  const [volviendoAPrincipal, setVolviendoAPrincipal] = useState(false);
   /** Producto con la foto nueva: si se cierra sin guardar nada más, igual se informa a la lista. */
   const conFotoNueva = useRef<ProductUI | null>(null);
 
@@ -223,10 +227,38 @@ export default function FichaProducto({
   const diff = useMemo(() => (fila ? diffProduct(fila, editado) : null), [fila, editado]);
   const hayCambios = esAlta ? Boolean(form.name.trim() || form.price) : Boolean(diff && Object.keys(diff.changes).length);
 
+  // ── Precio por sede ──────────────────────────────────────────────────────
+  const preciosSedes = ficha?.precios ?? [];
+  const variasSedes = preciosSedes.length > 1;
+  const sedeFicha = ficha?.sede ?? null;
+  const principal = preciosSedes.find((p) => p.esPrincipal) ?? null;
+  const propioEnSede = Boolean(sedeFicha && !sedeFicha.esPrincipal && preciosSedes.find((p) => p.id === sedeFicha.id)?.propio);
+  const precioCambiado = Boolean(fila && form.price !== null && form.price !== Number(fila.sale_price));
+
   const resumenDe = (f: FilaProducto | null, nombre: string, precio: number | null) => {
     const antes = f ? Number(f.sale_price) : null;
-    if (precio !== null && antes !== null && antes !== precio) return `${nombre} ${clp(antes)} → ${clp(precio)}`;
+    if (precio !== null && antes !== null && antes !== precio) {
+      const donde = !variasSedes ? "" : todasLasSedes ? " en todas las sedes" : sedeFicha ? ` en ${sedeFicha.nombre}` : "";
+      return `${nombre} ${clp(antes)} → ${clp(precio)}${donde}`;
+    }
     return `${nombre} guardado`;
+  };
+
+  /** La sede deja su precio propio y cobra el de la principal. */
+  const volverAPrincipal = async () => {
+    if (!fila || !sedeFicha || sedeFicha.esPrincipal || volviendoAPrincipal) return;
+    setVolviendoAPrincipal(true);
+    try {
+      const producto = await usarPrecioPrincipal(fila.barcode, sedeFicha.id);
+      onClose({
+        producto,
+        resumen: `${producto.name}: ${sedeFicha.nombre} cobra ${clp(producto.price)}, como ${principal?.nombre ?? "la principal"}`,
+      });
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "No se pudo cambiar el precio", "error");
+    } finally {
+      setVolviendoAPrincipal(false);
+    }
   };
 
   // ── Guardar ─────────────────────────────────────────────────────────────
@@ -234,7 +266,10 @@ export default function FichaProducto({
     if (!fila || !diff) return;
     setGuardando(true);
     try {
-      const r = await patchProduct(fila.barcode, diff.changes, expectedOverride ?? diff.expected);
+      const r = await patchProduct(fila.barcode, diff.changes, expectedOverride ?? diff.expected, {
+        branchId: sedeFicha?.id ?? ficha?.branchId ?? branchId,
+        todasLasSedes: variasSedes && todasLasSedes,
+      });
       if (r.aviso) showToast(r.aviso, "warning", 6000);
       onClose({ producto: r.producto, resumen: resumenDe(fila, r.producto.name, form.price) });
     } catch (e) {
@@ -589,6 +624,76 @@ export default function FichaProducto({
           />
         </div>
         <p className="text-[11px] text-white/35">Escribe el precio y presiona Enter (Ir) para guardar.</p>
+
+        {!esAlta && variasSedes && (
+          <div className="pt-2 space-y-2 border-t border-emerald-500/20">
+            {precioCambiado && sedeFicha && (
+              <>
+                <div
+                  role="radiogroup"
+                  aria-label="Dónde rige el precio"
+                  className="grid grid-cols-2 gap-1 rounded-xl bg-black/40 p-1"
+                >
+                  {[
+                    { valor: false, label: `Solo ${sedeFicha.nombre}` },
+                    { valor: true, label: "Todas las sedes" },
+                  ].map((o) => (
+                    <button
+                      key={String(o.valor)}
+                      type="button"
+                      role="radio"
+                      aria-checked={todasLasSedes === o.valor}
+                      onClick={() => setTodasLasSedes(o.valor)}
+                      className={`h-10 rounded-lg text-xs font-black truncate px-2 ${
+                        todasLasSedes === o.valor ? "bg-emerald-500 text-black" : "text-white/60"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-white/45">
+                  {todasLasSedes
+                    ? "Todas las sedes cobran este precio."
+                    : `Cambia solo en ${sedeFicha.nombre}; las otras sedes mantienen su precio.`}
+                </p>
+              </>
+            )}
+            <p className="text-[11px] font-black uppercase tracking-widest text-white/40">Precio por sede</p>
+            <ul className="space-y-1">
+              {preciosSedes.map((p) => (
+                <li
+                  key={p.id}
+                  className={`flex items-baseline justify-between gap-3 rounded-lg px-2 py-1.5 text-sm ${
+                    p.id === sedeFicha?.id ? "bg-emerald-500/10" : ""
+                  }`}
+                >
+                  <span className="min-w-0 truncate text-white/80">
+                    {p.nombre}
+                    {p.id === sedeFicha?.id && <span className="text-emerald-300/80 text-xs"> · esta sede</span>}
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="font-black text-white tabular-nums">{clp(p.precio)}</span>
+                    <span className="block text-[10px] text-white/40">
+                      {p.esPrincipal ? "también la web" : p.propio ? "precio propio" : `igual que ${principal?.nombre ?? "la principal"}`}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {propioEnSede && principal && (
+              <button
+                type="button"
+                onClick={volverAPrincipal}
+                disabled={volviendoAPrincipal || guardando}
+                className="w-full min-h-11 rounded-xl border border-white/15 text-xs font-black text-white/70 flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                {volviendoAPrincipal && <ArrowPathIcon className="w-4 h-4 animate-spin" />}
+                Usar el precio de {principal.nombre} ({clp(principal.precio)})
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Oferta */}
@@ -654,6 +759,7 @@ export default function FichaProducto({
               {form.ofertaHasta
                 ? `Vale todo el ${fechaCorta(form.ofertaHasta)}; después se cobra el precio normal solo.`
                 : "Sin fecha, la oferta sigue hasta que la quites."}
+              {variasSedes && " La oferta rige en todas las sedes."}
             </p>
           </div>
         </div>

@@ -126,7 +126,8 @@ export default function ReceptionMode() {
     if (faltan.length === 0) return;
     faltan.forEach((c) => pidiendo.current.add(c));
     try {
-      const res = await fetch(`/api/inventario/recepcion?barcodes=${faltan.map(encodeURIComponent).join(",")}`, {
+      const sede = actualId ? `&branchId=${encodeURIComponent(actualId)}` : "";
+      const res = await fetch(`/api/inventario/recepcion?barcodes=${faltan.map(encodeURIComponent).join(",")}${sede}`, {
         cache: "no-store",
       });
       if (!res.ok) throw new Error();
@@ -144,7 +145,7 @@ export default function ReceptionMode() {
     } finally {
       faltan.forEach((c) => pidiendo.current.delete(c));
     }
-  }, []);
+  }, [actualId]);
 
   const codigosSinInfo = items
     .map((i) => i.product.barcode || i.product.id)
@@ -202,7 +203,7 @@ export default function ReceptionMode() {
     }
     setConfirmarPrecio(null);
     try {
-      const r = await guardarPrecioCosto({ barcode, info: i, precio });
+      const r = await guardarPrecioCosto({ barcode, info: i, precio, branchId: currentBranch?.id ?? null });
       if (r) aplicarGuardado(barcode, r, antes);
     } catch (e) {
       showToast(e instanceof Error ? e.message : "No se pudo guardar el precio", "error");

@@ -245,6 +245,8 @@ export interface CambioDePrecioHoy {
   campo: "sale_price" | "offer_price";
   antes: number | null;
   despues: number | null;
+  /** Sede donde rige ("Sucursal", "todas las sedes"); sin ella, la principal. */
+  sede?: string | null;
 }
 
 // ── Corregir el código de barras ─────────────────────────────────────────
