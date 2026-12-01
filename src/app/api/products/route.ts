@@ -6,13 +6,15 @@ import { mapSupaToUI } from "@/services/products";
 import { applyCount, type CountItem } from "@/server/stock-count.service";
 import type { SupaProduct } from "@/types";
 import { stockDeSede } from "@/server/transfer.service";
+import { conPrecioDeSede, preciosDeSede } from "@/server/precios-sede.service";
 import { codigosConCostoDeProveedor, conColumnasDeProducto, filaParaRol } from "@/server/productos.service";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/products — catálogo completo para el POS.
- * GET /api/products?branchId=… — igual, con el stock de esa sede.
+ * GET /api/products?branchId=… — igual, con el stock y el precio de esa sede
+ *   (el precio propio de la sede, si tiene; si no, el de la principal).
  * GET /api/products?estado=inactivos — sólo los desactivados (filtro
  * "Inactivos" de Productos, para poder reactivarlos: antes desaparecían).
  *
@@ -53,11 +55,15 @@ export async function GET(req: Request) {
     // Con dos sedes, el stock que importa en el mostrador es el de ESTA sede:
     // `products.stock` es el de la tienda web (minimarket), no el de la
     // sucursal. Lo que la sede no tiene registrado es 0.
-    const deSede = branchId ? await stockDeSede(branchId).catch(() => null) : null;
+    const [deSede, precios] = branchId
+      ? await Promise.all([stockDeSede(branchId).catch(() => null), preciosDeSede(branchId).catch(() => null)])
+      : [null, null];
     const items = filas.map((f) => {
-      const fila = deSede ? { ...f, stock: deSede.get(String(f.barcode)) ?? 0 } : f;
+      const conStock = deSede ? { ...f, stock: deSede.get(String(f.barcode)) ?? 0 } : f;
+      const fila = conPrecioDeSede(conStock, precios);
       const p = mapSupaToUI(filaParaRol(fila, auth.role) as SupaProduct);
-      return conProveedor ? { ...p, costoProveedor: conProveedor.has(String(f.barcode)) } : p;
+      const conMarca = precios?.has(String(f.barcode)) ? { ...p, precioDeSede: true } : p;
+      return conProveedor ? { ...conMarca, costoProveedor: conProveedor.has(String(f.barcode)) } : conMarca;
     });
     return NextResponse.json({ items });
   } catch (e) {

@@ -106,6 +106,8 @@ export interface CambioDePrecio {
   campo: "sale_price" | "offer_price";
   antes: number | null;
   despues: number | null;
+  /** Sede donde rige el precio ("Sucursal", "todas las sedes"). Sin él: la principal. */
+  sede?: string;
 }
 
 /**

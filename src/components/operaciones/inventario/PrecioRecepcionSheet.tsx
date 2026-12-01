@@ -5,6 +5,7 @@ import { ArrowPathIcon, XMarkIcon, SparklesIcon } from "@heroicons/react/24/outl
 import MoneyInput from "@/components/ui/MoneyInput";
 import Confirmar from "@/components/operaciones/productos/Confirmar";
 import { patchProduct, ProductConflictError, type FilaProducto } from "@/services/products";
+import { useBranchOpcional } from "@/contexts/BranchContext";
 import { costoNetoDesdeBruto, revisarPrecio } from "@/lib/products/edicion";
 import { costoBruto, type InfoRecepcion } from "@/lib/inventario/recepcion";
 import { formatoMargen, margenReal, sugerirDesdeFactura } from "@/lib/inventario/precios";
@@ -30,6 +31,8 @@ export async function guardarPrecioCosto(input: {
   precio?: number | null;
   /** Costo de la factura CON IVA; se guarda neto (÷ 1,19) como en OlivoWeb. */
   costoFactura?: number | null;
+  /** Sede de la recepción: el precio queda sólo en esa sede. */
+  branchId?: string | null;
 }): Promise<ResultadoGuardado | null> {
   const { barcode, info } = input;
   const changes: Record<string, unknown> = {};
@@ -49,7 +52,7 @@ export async function guardarPrecioCosto(input: {
     expected.purchase_price = info.costoNeto;
   }
   if (Object.keys(changes).length === 0) return null;
-  return patchProduct(barcode, changes, expected);
+  return patchProduct(barcode, changes, expected, { branchId: input.branchId ?? null });
 }
 
 /**
@@ -80,6 +83,7 @@ export default function PrecioRecepcionSheet({
   onConflicto: (mensaje: string) => void;
 }) {
   const barcode = product.barcode || product.id;
+  const sedes = useBranchOpcional();
   const costoActual = costoBruto(info.costoNeto);
   const costoEditable = !info.costoDelProveedor;
   const [costo, setCosto] = useState<number | null>(costoInicial ?? costoActual);
@@ -111,6 +115,7 @@ export default function PrecioRecepcionSheet({
         info,
         precio,
         costoFactura: verCosto && costoEditable ? costo : null,
+        branchId: sedes?.currentBranch?.id ?? null,
       });
       onGuardado(r, costo && costo > 0 ? costo : null);
     } catch (e) {
