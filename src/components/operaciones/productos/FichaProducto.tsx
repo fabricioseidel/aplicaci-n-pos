@@ -25,6 +25,7 @@ import type { ProductUI } from "@/types";
 import Confirmar, { type AccionConfirmar } from "./Confirmar";
 import AjustarStock from "./AjustarStock";
 import { useEscaneoProductos } from "./useEscaneoProductos";
+import HistorialPrecios from "./HistorialPrecios";
 
 const clp = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : `$${Math.round(n).toLocaleString("es-CL")}`;
@@ -772,6 +773,9 @@ export default function FichaProducto({
           + Poner en oferta
         </button>
       )}
+
+      {/* Historial de precios: quién cambió qué y cuándo */}
+      {fila && barcode && <HistorialPrecios barcode={barcode} />}
 
       {/* Costo: sólo ADMIN */}
       {esAdmin && (
