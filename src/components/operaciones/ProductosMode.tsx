@@ -45,7 +45,7 @@ type Vista =
  * - Filtros con contador para encontrar lo incompleto: sin precio, sin costo,
  *   inactivos, con oferta…
  * - "Lista de precios" para cuando llega una lista nueva: escanear, tipear, Enter.
- * - "Cambiados hoy": quién cambió qué precio.
+ * - "Historial": quién cambió qué precio (hoy, 7 o 30 días).
  */
 export default function ProductosMode() {
   const { showToast } = useToast();
@@ -270,7 +270,7 @@ export default function ProductosMode() {
             onClick={() => setVista({ tipo: "cambios" })}
             className="h-11 rounded-xl bg-white/5 border border-white/10 text-[11px] font-black uppercase tracking-widest text-white/80 flex items-center justify-center gap-1.5"
           >
-            <ClockIcon className="w-5 h-5" /> Cambios hoy
+            <ClockIcon className="w-5 h-5" /> Historial
           </button>
         </div>
 

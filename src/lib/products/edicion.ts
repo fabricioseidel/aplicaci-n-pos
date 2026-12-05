@@ -237,6 +237,16 @@ export const esMotivoAjuste = (m: unknown): m is MotivoAjuste =>
   typeof m === "string" && (MOTIVOS_AJUSTE as readonly string[]).includes(m);
 
 /** Una fila de "Precios cambiados hoy" (`GET /api/products/cambios`). */
+/** Días hacia atrás que acepta `/api/products/cambios?dias=`. */
+export const DIAS_MAXIMOS_CAMBIOS = 400;
+
+/** `?dias=` válido (1 = hoy, 7 = hoy y los 6 anteriores…) o el valor por defecto. */
+export function diasPedidos(valor: string | null, porDefecto: number): number {
+  const n = Number(valor);
+  if (!Number.isInteger(n) || n < 1) return porDefecto;
+  return Math.min(n, DIAS_MAXIMOS_CAMBIOS);
+}
+
 export interface CambioDePrecioHoy {
   cuando: string;
   quien: string;

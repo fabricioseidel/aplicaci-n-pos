@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase-server";
 import { requireApiAdminOrSeller } from "@/lib/api-auth";
 import { errorResponse } from "@/lib/api-response";
-import type { CambioDePrecioHoy } from "@/lib/products/edicion";
+import { diasPedidos, type CambioDePrecioHoy } from "@/lib/products/edicion";
 
 export const dynamic = "force-dynamic";
 
@@ -25,24 +25,34 @@ function inicioDelDiaEnChile(ahora = new Date()): string {
 }
 
 /**
- * GET /api/products/cambios — precios y ofertas cambiados hoy, con quién.
+ * GET /api/products/cambios — precios y ofertas cambiados, con quién y dónde.
+ *
+ * - Sin parámetros: los de hoy (lo que usa "Precios cambiados").
+ * - `?dias=7`: hoy y los 6 días anteriores.
+ * - `?barcode=X`: sólo ese producto; sin `dias`, el último año. Es el
+ *   historial que muestra la ficha.
  *
  * Lee `audit_logs` (`products.save`), que es donde registran los cambios de
  * precio tanto el POS como OlivoWeb. Sólo precio y oferta: el costo no se
  * muestra acá porque esta lista la ve todo el personal.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const auth = await requireApiAdminOrSeller();
   if (!auth.ok) return auth.response;
 
   try {
+    const params = new URL(req.url).searchParams;
+    const barcode = params.get("barcode")?.trim() || null;
+    const dias = diasPedidos(params.get("dias"), barcode ? 365 : 1);
+    const desde = inicioDelDiaEnChile(new Date(Date.now() - (dias - 1) * 86_400_000));
+
     const { data, error } = await supabaseServer
       .from("audit_logs")
       .select("created_at, actor, details")
       .eq("action", "products.save")
-      .gte("created_at", inicioDelDiaEnChile())
+      .gte("created_at", desde)
       .order("created_at", { ascending: false })
-      .limit(300);
+      .limit(barcode ? 2000 : 500);
     if (error) throw error;
 
     const cambios: CambioDePrecioHoy[] = [];
@@ -51,6 +61,7 @@ export async function GET() {
       if (!Array.isArray(lista)) continue;
       for (const c of lista as Array<Record<string, unknown>>) {
         if (c.campo !== "sale_price" && c.campo !== "offer_price") continue;
+        if (barcode && String(c.barcode ?? "") !== barcode) continue;
         cambios.push({
           cuando: String(fila.created_at),
           quien: String(fila.actor ?? "—"),
