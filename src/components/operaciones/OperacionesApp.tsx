@@ -9,6 +9,7 @@ import {
   TagIcon,
   CloudIcon,
   ArrowPathIcon,
+  GlobeAltIcon,
 } from "@heroicons/react/24/outline";
 import { POSProvider } from "@/contexts/POSContext";
 import { ScanProvider } from "@/components/scanner/ScanProvider";
@@ -25,8 +26,12 @@ import ConteoMode from "@/components/operaciones/ConteoMode";
 import ProductosMode from "@/components/operaciones/ProductosMode";
 import BranchSwitcher from "@/components/operaciones/BranchSwitcher";
 import AyudaGuia from "@/components/operaciones/AyudaGuia";
+import PedidosWebMode, { autoImprimirActivado } from "@/components/operaciones/pedidos/PedidosWebMode";
+import { useImprimirTicket } from "@/components/operaciones/pedidos/useImprimirTicket";
+import { usePedidosWeb } from "@/hooks/usePedidosWeb";
+import { ETIQUETA_ENVIO, lineasTicketPedido } from "@/lib/pedidos-web";
 
-type OperationsMode = "VENTA" | "RECEPCION" | "CONTEO" | "CAJA" | "PRODUCTOS";
+type OperationsMode = "VENTA" | "RECEPCION" | "CONTEO" | "CAJA" | "PRODUCTOS" | "WEB";
 
 const TABS: { id: OperationsMode; label: string; icon: typeof ShoppingCartIcon }[] = [
   { id: "VENTA", label: "Venta", icon: ShoppingCartIcon },
@@ -104,6 +109,16 @@ export default function OperacionesApp() {
     }
   };
   const { hayNueva, actualizar } = useActualizacionApp();
+
+  // Pedidos de la tienda web: se revisan en cualquier pestaña, porque un flash
+  // trae al repartidor de Uber en minutos. No es una sexta pestaña (no cabe en
+  // el teléfono): es el botón "Web" de arriba y el aviso que aparece al llegar.
+  const ticket = useImprimirTicket();
+  const pedidosWeb = usePedidosWeb((p) => {
+    if (autoImprimirActivado()) void ticket.imprimir(lineasTicketPedido(p), true);
+  });
+  const porPreparar = pedidosWeb.pedidos?.length ?? 0;
+  const llegado = pedidosWeb.sinVer[0];
   const { currentBranch } = useBranch();
   const {
     open: cajaAbierta,
@@ -133,6 +148,21 @@ export default function OperacionesApp() {
           <div className="mr-auto">
             <AttendantChip />
           </div>
+          <button
+            type="button"
+            onClick={() => setMode("WEB")}
+            aria-label={`Pedidos web: ${porPreparar} por preparar`}
+            className={`flex items-center gap-1 px-2.5 h-7 rounded-full text-[10px] font-black uppercase tracking-widest border ${
+              pedidosWeb.sinVer.length > 0
+                ? "bg-amber-400 text-black border-amber-400 animate-pulse"
+                : mode === "WEB"
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                  : "bg-white/5 text-white/50 border-white/10"
+            }`}
+          >
+            <GlobeAltIcon className="w-3.5 h-3.5" />
+            Web{porPreparar > 0 ? ` ${porPreparar}` : ""}
+          </button>
           <BranchSwitcher />
           <SyncBadge />
           <AyudaGuia pestana={mode} />
@@ -157,6 +187,17 @@ export default function OperacionesApp() {
         </div>
       </div>
 
+      {llegado && mode !== "WEB" && (
+        <button
+          type="button"
+          onClick={() => setMode("WEB")}
+          className="w-full min-h-12 px-4 bg-amber-400 text-black text-sm font-black flex items-center justify-center gap-2"
+        >
+          <GlobeAltIcon className="w-5 h-5" />
+          Pedido web nuevo #{llegado.numero} · {ETIQUETA_ENVIO[llegado.envio]}
+          {pedidosWeb.sinVer.length > 1 ? ` (+${pedidosWeb.sinVer.length - 1})` : ""} · tocar para ver
+        </button>
+      )}
       {hayNueva && (
         <button
           type="button"
@@ -208,7 +249,16 @@ export default function OperacionesApp() {
           />
         )}
         {mode === "PRODUCTOS" && <ProductosMode />}
+        {mode === "WEB" && (
+          <PedidosWebMode
+            estado={pedidosWeb}
+            imprimir={(lineas) => void ticket.imprimir(lineas)}
+            imprimiendo={ticket.imprimiendo}
+            conBluetooth={ticket.conBluetooth}
+          />
+        )}
       </div>
+      {ticket.selector}
     </div>
     </POSProvider>
     </AttendantProvider>
